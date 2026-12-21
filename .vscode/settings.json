@@ -1,7 +1,4 @@
 {
-	"files.associations": {
-		"*.css": "tailwindcss"
-	},
 	"editor.formatOnSave": true,
 	"[c]": {
 		"editor.wordBasedSuggestions": "off",
@@ -9,5 +6,7 @@
 		"editor.stickyScroll.defaultModel": "foldingProviderModel",
 		"editor.suggest.insertMode": "replace",
 		"editor.formatOnSave": false
-	}
+	},
+	"chat.disableAIFeatures": true,
+	"cmake.sourceDirectory": "/mnt/Vault/prog/Web/coffandro.github.io/clay"
 }
