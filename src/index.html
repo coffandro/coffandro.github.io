@@ -3,10 +3,9 @@
 
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="preload" href="/fonts/inter/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
-    <title>Clay - UI Layout Library</title>
+    <link rel="preload" href="fonts/inter/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
+    <title>Coffandro</title>
     <style>
         html,
         body {
@@ -22,12 +21,7 @@
             font-family: 'Inter';
             font-style: normal;
             font-weight: 400;
-            src: url('/fonts/inter/Inter-Regular.ttf') format('truetype');
-        }
-
-        body>canvas {
-            width: 100%;
-            height: 100%;
+            src: url('fonts/inter/Inter-Regular.ttf') format('truetype');
         }
 
         div,
@@ -50,6 +44,9 @@
     </style>
 </head>
 <script type="module">
+    // Renders Clay's render commands as absolutely positioned HTML elements.
+    // Adapted from clay/examples/clay-official-website/index.html: keep the struct
+    // definitions below in sync with clay/clay.h when updating Clay.
     const CLAY_RENDER_COMMAND_TYPE_NONE = 0;
     const CLAY_RENDER_COMMAND_TYPE_RECTANGLE = 1;
     const CLAY_RENDER_COMMAND_TYPE_BORDER = 2;
@@ -57,21 +54,25 @@
     const CLAY_RENDER_COMMAND_TYPE_IMAGE = 4;
     const CLAY_RENDER_COMMAND_TYPE_SCISSOR_START = 5;
     const CLAY_RENDER_COMMAND_TYPE_SCISSOR_END = 6;
-    const CLAY_RENDER_COMMAND_TYPE_CUSTOM = 7;
+    const CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_START = 7;
+    const CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_END = 8;
+    const CLAY_RENDER_COMMAND_TYPE_CUSTOM = 9;
     const GLOBAL_FONT_SCALING_FACTOR = 0.8;
-    let renderCommandSize = 0;
-    let scratchSpaceAddress = 0;
-    let heapSpaceAddress = 0;
-    let memoryDataView;
-    let textDecoder = new TextDecoder("utf-8");
-    let previousFrameTime;
-    let fontsById = [
-        // YOUR FONTS HERE
+
+    // Index = fontId used in Clay_TextElementConfig.
+    const fontsById = [
         'Inter',
     ];
+
+    let instance;
+    let memoryDataView;
+    let renderCommandSize = 0;
+    let previousFrameTime;
     let elementCache = {};
-    let imageCache = {};
-    let colorDefinition = {
+    const textDecoder = new TextDecoder("utf-8");
+    const input = { mouseX: 0, mouseY: 0, mouseDown: false, wheelX: 0, wheelY: 0 };
+
+    const colorDefinition = {
         type: 'struct', members: [
             { name: 'r', type: 'float' },
             { name: 'g', type: 'float' },
@@ -79,19 +80,30 @@
             { name: 'a', type: 'float' },
         ]
     };
-    let stringDefinition = {
+    const stringDefinition = {
         type: 'struct', members: [
+            { name: 'isStaticallyAllocated', type: 'uint32_t' },
             { name: 'length', type: 'uint32_t' },
             { name: 'chars', type: 'uint32_t' },
         ]
     };
-    let borderDefinition = {
+    const stringSliceDefinition = {
         type: 'struct', members: [
-            { name: 'width', type: 'uint32_t' },
-            { name: 'color', ...colorDefinition },
+            { name: 'length', type: 'uint32_t' },
+            { name: 'chars', type: 'uint32_t' },
+            { name: 'baseChars', type: 'uint32_t' },
         ]
     };
-    let cornerRadiusDefinition = {
+    const borderWidthDefinition = {
+        type: 'struct', members: [
+            { name: 'left', type: 'uint16_t' },
+            { name: 'right', type: 'uint16_t' },
+            { name: 'top', type: 'uint16_t' },
+            { name: 'bottom', type: 'uint16_t' },
+            { name: 'betweenChildren', type: 'uint16_t' },
+        ]
+    };
+    const cornerRadiusDefinition = {
         type: 'struct', members: [
             { name: 'topLeft', type: 'float' },
             { name: 'topRight', type: 'float' },
@@ -99,55 +111,65 @@
             { name: 'bottomRight', type: 'float' },
         ]
     };
-    let rectangleConfigDefinition = {
-        name: 'rectangle', type: 'struct', members: [
-            { name: 'color', ...colorDefinition },
-            { name: 'cornerRadius', ...cornerRadiusDefinition },
-            { name: 'link', ...stringDefinition },
-            { name: 'cursorPointer', type: 'uint8_t' },
+    const textConfigDefinition = {
+        type: 'struct', members: [
+            { name: 'userData', type: 'uint32_t' },
+            { name: 'textColor', ...colorDefinition },
+            { name: 'fontId', type: 'uint16_t' },
+            { name: 'fontSize', type: 'uint16_t' },
+            { name: 'letterSpacing', type: 'uint16_t' },
+            { name: 'lineSpacing', type: 'uint16_t' },
+            { name: 'wrapMode', type: 'uint8_t' },
+            { name: 'disablePointerEvents', type: 'uint8_t' },
+            { name: '_padding', type: 'uint16_t' },
         ]
     };
-    let borderConfigDefinition = {
-        name: 'text', type: 'struct', members: [
-            { name: 'left', ...borderDefinition },
-            { name: 'right', ...borderDefinition },
-            { name: 'top', ...borderDefinition },
-            { name: 'bottom', ...borderDefinition },
-            { name: 'betweenChildren', ...borderDefinition },
-            { name: 'cornerRadius', ...cornerRadiusDefinition }
-        ]
-    };
-    let textConfigDefinition = {
-        name: 'text', type: 'struct', members: [
+    const textRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'stringContents', ...stringSliceDefinition },
             { name: 'textColor', ...colorDefinition },
             { name: 'fontId', type: 'uint16_t' },
             { name: 'fontSize', type: 'uint16_t' },
             { name: 'letterSpacing', type: 'uint16_t' },
             { name: 'lineHeight', type: 'uint16_t' },
-            { name: 'disablePointerEvents', type: 'uint8_t' }
         ]
     };
-    let imageConfigDefinition = {
-        name: 'image', type: 'struct', members: [
+    const rectangleRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'backgroundColor', ...colorDefinition },
+            { name: 'cornerRadius', ...cornerRadiusDefinition },
+        ]
+    };
+    const imageRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'backgroundColor', ...colorDefinition },
+            { name: 'cornerRadius', ...cornerRadiusDefinition },
             { name: 'imageData', type: 'uint32_t' },
-            {
-                name: 'sourceDimensions', type: 'struct', members: [
-                    { name: 'width', type: 'float' },
-                    { name: 'height', type: 'float' },
-                ]
-            },
-            { name: 'sourceURL', ...stringDefinition }
         ]
     };
-    let customConfigDefinition = {
-        name: 'custom', type: 'struct', members: [
+    const customRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'backgroundColor', ...colorDefinition },
+            { name: 'cornerRadius', ...cornerRadiusDefinition },
             { name: 'customData', type: 'uint32_t' },
         ]
-    }
-    let renderCommandDefinition = {
-        name: 'CLay_RenderCommand',
-        type: 'struct',
-        members: [
+    };
+    const borderRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'color', ...colorDefinition },
+            { name: 'cornerRadius', ...cornerRadiusDefinition },
+            { name: 'width', ...borderWidthDefinition },
+            { name: 'padding', type: 'uint16_t' },
+        ]
+    };
+    const clipRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'horizontal', type: 'bool' },
+            { name: 'vertical', type: 'bool' },
+        ]
+    };
+    const renderCommandDefinition = {
+        type: 'struct', members: [
             {
                 name: 'boundingBox', type: 'struct', members: [
                     { name: 'x', type: 'float' },
@@ -156,36 +178,37 @@
                     { name: 'height', type: 'float' },
                 ]
             },
-            { name: 'config', type: 'uint32_t' },
-            { name: 'text', ...stringDefinition },
+            {
+                name: 'renderData', type: 'union', members: [
+                    { name: 'rectangle', ...rectangleRenderDataDefinition },
+                    { name: 'text', ...textRenderDataDefinition },
+                    { name: 'image', ...imageRenderDataDefinition },
+                    { name: 'custom', ...customRenderDataDefinition },
+                    { name: 'border', ...borderRenderDataDefinition },
+                    { name: 'clip', ...clipRenderDataDefinition },
+                ]
+            },
+            { name: 'userData', type: 'uint32_t' },
             { name: 'id', type: 'uint32_t' },
-            { name: 'commandType', type: 'uint32_t', },
+            { name: 'zIndex', type: 'int16_t' },
+            { name: 'commandType', type: 'uint8_t' },
+            { name: '_padding', type: 'uint8_t' },
         ]
     };
 
+    const primitiveSizes = { float: 4, uint32_t: 4, int32_t: 4, uint16_t: 2, int16_t: 2, uint8_t: 1, bool: 1 };
+
     function getStructTotalSize(definition) {
-        switch (definition.type) {
-            case 'union':
-            case 'struct': {
-                let totalSize = 0;
-                for (const member of definition.members) {
-                    let result = getStructTotalSize(member);
-                    if (definition.type === 'struct') {
-                        totalSize += result;
-                    } else {
-                        totalSize = Math.max(totalSize, result);
-                    }
-                }
-                return totalSize;
+        if (definition.type === 'struct' || definition.type === 'union') {
+            let total = 0;
+            for (const member of definition.members) {
+                const size = getStructTotalSize(member);
+                total = definition.type === 'struct' ? total + size : Math.max(total, size);
             }
-            case 'float': return 4;
-            case 'uint32_t': return 4;
-            case 'uint16_t': return 2;
-            case 'uint8_t': return 1;
-            default: {
-                throw "Unimplemented C data type " + definition.type
-            }
+            return total;
         }
+        if (!(definition.type in primitiveSizes)) throw "Unimplemented C data type " + definition.type;
+        return primitiveSizes[definition.type];
     }
 
     function readStructAtAddress(address, definition) {
@@ -207,295 +230,228 @@
             }
             case 'float': return { value: memoryDataView.getFloat32(address, true), __size: 4 };
             case 'uint32_t': return { value: memoryDataView.getUint32(address, true), __size: 4 };
+            case 'int32_t': return { value: memoryDataView.getInt32(address, true), __size: 4 };
             case 'uint16_t': return { value: memoryDataView.getUint16(address, true), __size: 2 };
-            case 'uint8_t': return { value: memoryDataView.getUint16(address, true), __size: 1 };
-            default: {
-                throw "Unimplemented C data type " + definition.type
-            }
+            case 'int16_t': return { value: memoryDataView.getInt16(address, true), __size: 2 };
+            case 'uint8_t': return { value: memoryDataView.getUint8(address, true), __size: 1 };
+            case 'bool': return { value: memoryDataView.getUint8(address, true), __size: 1 };
+            default: throw "Unimplemented C data type " + definition.type;
         }
     }
 
-    function getTextDimensions(text, font) {
-        // re-use canvas object for better performance
-        window.canvasContext.font = font;
-        let metrics = window.canvasContext.measureText(text);
-        return { width: metrics.width, height: metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent };
-    }
-
-    function createMainArena(arenaStructAddress, arenaMemoryAddress) {
-        let memorySize = instance.exports.Clay_MinMemorySize();
-        // Last arg is address to store return value
-        instance.exports.Clay_CreateArenaWithCapacityAndMemory(arenaStructAddress, memorySize, arenaMemoryAddress);
-    }
-    async function init() {
-        await Promise.all(fontsById.map(f => document.fonts.load(`12px "${f}"`)));
-        window.htmlRoot = document.body.appendChild(document.createElement('div'));
-        window.canvasRoot = document.body.appendChild(document.createElement('canvas'));
-        window.canvasContext = window.canvasRoot.getContext("2d");
-        window.mousePositionXThisFrame = 0;
-        window.mousePositionYThisFrame = 0;
-        window.mouseWheelXThisFrame = 0;
-        window.mouseWheelYThisFrame = 0;
-        window.touchDown = false;
-        let zeroTimeout = null;
-        addEventListener("wheel", (event) => {
-            window.mouseWheelXThisFrame = event.deltaX * -0.1;
-            window.mouseWheelYThisFrame = event.deltaY * -0.1;
-            clearTimeout(zeroTimeout);
-            zeroTimeout = setTimeout(() => {
-                window.mouseWheelXThisFrame = 0;
-                window.mouseWheelYThisFrame = 0;
-            }, 10);
-        });
-
-        function handleTouch(event) {
-            if (event.touches.length === 1) {
-                window.touchDown = true;
-                window.mousePositionXThisFrame = event.changedTouches[0].pageX;
-                window.mousePositionYThisFrame = event.changedTouches[0].pageY;
-            }
+    // Wasm memory can grow, which detaches the old buffer: re-wrap it when that happens.
+    function refreshMemoryView() {
+        if (!memoryDataView || memoryDataView.buffer !== instance.exports.memory.buffer) {
+            memoryDataView = new DataView(instance.exports.memory.buffer);
         }
-
-        document.addEventListener("touchstart", handleTouch);
-        document.addEventListener("touchmove", handleTouch);
-        document.addEventListener("touchend", () => {
-            window.touchDown = false;
-            window.mousePositionXThisFrame = 0;
-            window.mousePositionYThisFrame = 0;
-        })
-
-        document.addEventListener("mousemove", (event) => {
-            window.mousePositionXThisFrame = event.x;
-            window.mousePositionYThisFrame = event.y;
-        });
-
-        document.addEventListener("mousedown", (event) => {
-            window.mouseDown = true;
-        });
-
-        document.addEventListener("keydown", (event) => {
-            if (event.key === "ArrowDown") {
-                window.arrowKeyDownPressedThisFrame = true;
-            }
-            if (event.key === "ArrowUp") {
-                window.arrowKeyUpPressedThisFrame = true;
-            }
-        });
-
-        const importObject = {
-            clay: {
-                measureTextFunction: (addressOfDimensions, textToMeasure, addressOfConfig) => {
-                    let stringLength = memoryDataView.getUint32(textToMeasure, true);
-                    let pointerToString = memoryDataView.getUint32(textToMeasure + 4, true);
-                    let textConfig = readStructAtAddress(addressOfConfig, textConfigDefinition);
-                    let textDecoder = new TextDecoder("utf-8");
-                    let text = textDecoder.decode(memoryDataView.buffer.slice(pointerToString, pointerToString + stringLength));
-                    let sourceDimensions = getTextDimensions(text, `${Math.round(textConfig.fontSize.value * GLOBAL_FONT_SCALING_FACTOR)}px ${fontsById[textConfig.fontId.value]}`);
-                    memoryDataView.setFloat32(addressOfDimensions, sourceDimensions.width, true);
-                    memoryDataView.setFloat32(addressOfDimensions + 4, sourceDimensions.height, true);
-                }
-            },
-        };
-        const { instance } = await WebAssembly.instantiateStreaming(
-            fetch("./index.wasm"), importObject
-        );
-        memoryDataView = new DataView(new Uint8Array(instance.exports.memory.buffer).buffer);
-        scratchSpaceAddress = instance.exports.__heap_base.value;
-        heapSpaceAddress = instance.exports.__heap_base.value + 1024;
-        let arenaAddress = scratchSpaceAddress;
-        window.instance = instance;
-        createMainArena(arenaAddress, heapSpaceAddress);
-        instance.exports.Clay_Initialize(arenaAddress);
-        renderCommandSize = getStructTotalSize(renderCommandDefinition);
-        renderLoop();
     }
 
-    function MemoryIsDifferent(one, two, length) {
-        for (let i = 0; i < length; i++) {
-            if (one[i] !== two[i]) {
-                return true;
-            }
+    function decodeString(chars, length) {
+        return textDecoder.decode(new Uint8Array(memoryDataView.buffer, chars, length));
+    }
+
+    function rgba(color) {
+        return `rgba(${color.r.value}, ${color.g.value}, ${color.b.value}, ${color.a.value / 255})`;
+    }
+
+    function setCornerRadius(element, cornerRadius) {
+        element.style.borderTopLeftRadius = cornerRadius.topLeft.value + 'px';
+        element.style.borderTopRightRadius = cornerRadius.topRight.value + 'px';
+        element.style.borderBottomLeftRadius = cornerRadius.bottomLeft.value + 'px';
+        element.style.borderBottomRightRadius = cornerRadius.bottomRight.value + 'px';
+    }
+
+    function bytesDiffer(one, two) {
+        if (one.length !== two.length) return true;
+        for (let i = 0; i < one.length; i++) {
+            if (one[i] !== two[i]) return true;
         }
         return false;
     }
 
-    function renderLoopHTML() {
-        let capacity = memoryDataView.getUint32(scratchSpaceAddress, true);
-        let length = memoryDataView.getUint32(scratchSpaceAddress + 4, true);
-        let arrayOffset = memoryDataView.getUint32(scratchSpaceAddress + 8, true);
-        let scissorStack = [{ nextAllocation: { x: 0, y: 0 }, element: htmlRoot, nextElementIndex: 0 }];
-        for (let i = 0; i < length; i++, arrayOffset += renderCommandSize) {
-            let entireRenderCommandMemory = new Uint32Array(memoryDataView.buffer.slice(arrayOffset, arrayOffset + renderCommandSize));
-            let renderCommand = readStructAtAddress(arrayOffset, renderCommandDefinition);
-            let parentElement = scissorStack[scissorStack.length - 1];
-            let element = null;
-            if (!elementCache[renderCommand.id.value]) {
-                let elementType = 'div';
-                switch (renderCommand.commandType.value & 0xff) {
-                    case CLAY_RENDER_COMMAND_TYPE_RECTANGLE: {
-                        if (readStructAtAddress(renderCommand.config.value, rectangleConfigDefinition).link.length.value > 0) {
-                            elementType = 'a';
-                        }
-                        break;
+    function setupInput() {
+        let wheelResetTimeout = null;
+        document.addEventListener("wheel", (event) => {
+            input.wheelX = event.deltaX * -0.1;
+            input.wheelY = event.deltaY * -0.1;
+            clearTimeout(wheelResetTimeout);
+            wheelResetTimeout = setTimeout(() => { input.wheelX = 0; input.wheelY = 0; }, 10);
+        });
+        document.addEventListener("mousemove", (event) => { input.mouseX = event.x; input.mouseY = event.y; });
+        document.addEventListener("mousedown", () => { input.mouseDown = true; });
+        document.addEventListener("mouseup", () => { input.mouseDown = false; });
+
+        function handleTouch(event) {
+            if (event.touches.length === 1) {
+                input.mouseDown = true;
+                input.mouseX = event.changedTouches[0].pageX;
+                input.mouseY = event.changedTouches[0].pageY;
+            }
+        }
+        document.addEventListener("touchstart", handleTouch);
+        document.addEventListener("touchmove", handleTouch);
+        document.addEventListener("touchend", () => { input.mouseDown = false; });
+    }
+
+    async function init() {
+        await Promise.all(fontsById.map(f => document.fonts.load(`12px "${f}"`)));
+        window.htmlRoot = document.body.appendChild(document.createElement('div'));
+        const measureContext = document.createElement('canvas').getContext('2d');
+
+        const importObject = {
+            env: {
+                // Emscripten calls this when malloc grows the wasm memory.
+                emscripten_notify_memory_growth: () => refreshMemoryView(),
+            },
+            clay: {
+                measureTextFunction: (addressOfDimensions, textToMeasure, addressOfConfig, userData) => {
+                    const length = memoryDataView.getUint32(textToMeasure, true);
+                    const chars = memoryDataView.getUint32(textToMeasure + 4, true);
+                    const config = readStructAtAddress(addressOfConfig, textConfigDefinition);
+                    measureContext.font = `${Math.round(config.fontSize.value * GLOBAL_FONT_SCALING_FACTOR)}px ${fontsById[config.fontId.value]}`;
+                    const metrics = measureContext.measureText(decodeString(chars, length));
+                    memoryDataView.setFloat32(addressOfDimensions, metrics.width, true);
+                    memoryDataView.setFloat32(addressOfDimensions + 4, metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent, true);
+                },
+                queryScrollOffsetFunction: (addressOfOffset, elementId) => {
+                    const container = document.getElementById(elementId.toString());
+                    if (container) {
+                        memoryDataView.setFloat32(addressOfOffset, -container.scrollLeft, true);
+                        memoryDataView.setFloat32(addressOfOffset + 4, -container.scrollTop, true);
                     }
-                    case CLAY_RENDER_COMMAND_TYPE_IMAGE: { elementType = 'img'; break; }
-                    default: break;
-                }
-                element = document.createElement(elementType);
-                element.id = renderCommand.id.value;
-                if (renderCommand.commandType.value === CLAY_RENDER_COMMAND_TYPE_SCISSOR_START) {
+                },
+            },
+        };
+
+        ({ instance } = await WebAssembly.instantiateStreaming(fetch("index.wasm"), importObject));
+        window.instance = instance;
+        instance.exports._initialize(); // sets up emscripten's libc; must run before anything else
+        instance.exports.Init(window.innerWidth, window.innerHeight);
+        refreshMemoryView();
+        renderCommandSize = getStructTotalSize(renderCommandDefinition);
+        setupInput();
+        requestAnimationFrame(renderLoop);
+    }
+
+    function renderLoopHTML(renderCommandArrayAddress) {
+        const length = memoryDataView.getInt32(renderCommandArrayAddress + 4, true);
+        let arrayOffset = memoryDataView.getUint32(renderCommandArrayAddress + 8, true);
+        const scissorStack = [{ nextAllocation: { x: 0, y: 0 }, element: htmlRoot, nextElementIndex: 0 }];
+        let previousId = 0;
+
+        for (let i = 0; i < length; i++, arrayOffset += renderCommandSize) {
+            const commandMemory = new Uint8Array(memoryDataView.buffer.slice(arrayOffset, arrayOffset + renderCommandSize));
+            const renderCommand = readStructAtAddress(arrayOffset, renderCommandDefinition);
+            const commandType = renderCommand.commandType.value;
+            const id = renderCommand.id.value;
+            const parent = scissorStack[scissorStack.length - 1];
+            // An element with both a background and a border emits two commands with the same id.
+            const isMultiConfigElement = previousId === id;
+
+            if (!elementCache[id]) {
+                const element = document.createElement(commandType === CLAY_RENDER_COMMAND_TYPE_IMAGE ? 'img' : 'div');
+                element.id = id;
+                if (commandType === CLAY_RENDER_COMMAND_TYPE_SCISSOR_START) {
                     element.style.overflow = 'hidden';
                 }
-                elementCache[renderCommand.id.value] = {
+                elementCache[id] = {
                     exists: true,
-                    element: element,
+                    element,
                     previousMemoryCommand: new Uint8Array(0),
-                    previousMemoryConfig: new Uint8Array(0),
-                    previousMemoryText: new Uint8Array(0)
+                    previousMemoryConfig: '',
+                    previousMemoryText: new Uint8Array(0),
                 };
             }
 
-            let elementData = elementCache[renderCommand.id.value];
-            element = elementData.element;
-            if (Array.prototype.indexOf.call(parentElement.element.children, element) !== parentElement.nextElementIndex) {
-                if (parentElement.nextElementIndex === 0 || !parentElement.element.childNodes[parentElement.nextElementIndex - 1]) {
-                    parentElement.element.insertAdjacentElement('afterbegin', element);
+            const elementData = elementCache[id];
+            const element = elementData.element;
+            if (!isMultiConfigElement && Array.prototype.indexOf.call(parent.element.children, element) !== parent.nextElementIndex) {
+                if (parent.nextElementIndex === 0) {
+                    parent.element.insertAdjacentElement('afterbegin', element);
                 } else {
-                    parentElement.element.childNodes[parentElement.nextElementIndex - 1].insertAdjacentElement('afterend', element);
+                    parent.element.childNodes[Math.min(parent.nextElementIndex - 1, parent.element.childNodes.length - 1)].insertAdjacentElement('afterend', element);
                 }
             }
-
             elementData.exists = true;
-            // Don't get me started. Cheaper to compare the render command memory than to update HTML elements
-            let dirty = MemoryIsDifferent(elementData.previousMemoryCommand, entireRenderCommandMemory, renderCommandSize);
-            parentElement.nextElementIndex++;
 
-            elementData.previousMemoryCommand = entireRenderCommandMemory;
-            let offsetX = scissorStack.length > 0 ? scissorStack[scissorStack.length - 1].nextAllocation.x : 0;
-            let offsetY = scissorStack.length > 0 ? scissorStack[scissorStack.length - 1].nextAllocation.y : 0;
+            // Comparing render command memory is cheaper than touching the DOM every frame.
+            const dirty = !isMultiConfigElement && bytesDiffer(elementData.previousMemoryCommand, commandMemory);
+            if (!isMultiConfigElement) parent.nextElementIndex++;
+            previousId = id;
+            elementData.previousMemoryCommand = commandMemory;
+
             if (dirty) {
-                element.style.transform = `translate(${Math.round(renderCommand.boundingBox.x.value - offsetX)}px, ${Math.round(renderCommand.boundingBox.y.value - offsetY)}px)`
-                element.style.width = Math.round(renderCommand.boundingBox.width.value) + 'px';
-                element.style.height = Math.round(renderCommand.boundingBox.height.value) + 'px';
+                const box = renderCommand.boundingBox;
+                element.style.transform = `translate(${Math.round(box.x.value - parent.nextAllocation.x)}px, ${Math.round(box.y.value - parent.nextAllocation.y)}px)`;
+                element.style.width = Math.round(box.width.value) + 'px';
+                element.style.height = Math.round(box.height.value) + 'px';
             }
 
-            // note: commandType is packed to uint8_t and has 3 garbage bytes of padding
-            switch (renderCommand.commandType.value & 0xff) {
-                case (CLAY_RENDER_COMMAND_TYPE_NONE): {
-                    break;
-                }
-                case (CLAY_RENDER_COMMAND_TYPE_RECTANGLE): {
-                    let config = readStructAtAddress(renderCommand.config.value, rectangleConfigDefinition);
-                    let configMemory = new Uint8Array(memoryDataView.buffer.slice(renderCommand.config.value, renderCommand.config.value + config.__size));
-                    let linkContents = config.link.length.value > 0 ? textDecoder.decode(new Uint8Array(memoryDataView.buffer.slice(config.link.chars.value, config.link.chars.value + config.link.length.value))) : 0;
-                    memoryDataView.setUint32(0, renderCommand.id.value, true);
-                    if (linkContents.length > 0 && (window.mouseDownThisFrame || window.touchDown) && instance.exports.Clay_PointerOver(0)) {
-                        window.location.href = linkContents;
-                    }
-                    if (!dirty && !MemoryIsDifferent(configMemory, elementData.previousMemoryConfig, config.__size)) {
-                        break;
-                    }
-                    if (linkContents.length > 0) {
-                        element.href = linkContents;
-                    }
-
-                    if (linkContents.length > 0 || config.cursorPointer.value) {
-                        element.style.pointerEvents = 'all';
-                        element.style.cursor = 'pointer';
-                    }
+            switch (commandType) {
+                case CLAY_RENDER_COMMAND_TYPE_NONE: break;
+                case CLAY_RENDER_COMMAND_TYPE_RECTANGLE: {
+                    const config = renderCommand.renderData.rectangle;
+                    const configMemory = JSON.stringify(config);
+                    if (configMemory === elementData.previousMemoryConfig) break;
+                    element.style.backgroundColor = rgba(config.backgroundColor);
+                    setCornerRadius(element, config.cornerRadius);
                     elementData.previousMemoryConfig = configMemory;
-                    let color = config.color;
-                    element.style.backgroundColor = `rgba(${color.r.value}, ${color.g.value}, ${color.b.value}, ${color.a.value / 255})`;
-                    if (config.cornerRadius.topLeft.value > 0) {
-                        element.style.borderTopLeftRadius = config.cornerRadius.topLeft.value + 'px';
-                    }
-                    if (config.cornerRadius.topRight.value > 0) {
-                        element.style.borderTopRightRadius = config.cornerRadius.topRight.value + 'px';
-                    }
-                    if (config.cornerRadius.bottomLeft.value > 0) {
-                        element.style.borderBottomLeftRadius = config.cornerRadius.bottomLeft.value + 'px';
-                    }
-                    if (config.cornerRadius.bottomRight.value > 0) {
-                        element.style.borderBottomRightRadius = config.cornerRadius.bottomRight.value + 'px';
-                    }
                     break;
                 }
-                case (CLAY_RENDER_COMMAND_TYPE_BORDER): {
-                    let config = readStructAtAddress(renderCommand.config.value, borderConfigDefinition);
-                    let configMemory = new Uint8Array(memoryDataView.buffer.slice(renderCommand.config.value, renderCommand.config.value + config.__size));
-                    if (!dirty && !MemoryIsDifferent(configMemory, elementData.previousMemoryConfig, config.__size)) {
-                        break;
+                case CLAY_RENDER_COMMAND_TYPE_BORDER: {
+                    const config = renderCommand.renderData.border;
+                    const configMemory = JSON.stringify(config);
+                    if (configMemory === elementData.previousMemoryConfig) break;
+                    const color = rgba(config.color);
+                    for (const side of ['left', 'right', 'top', 'bottom']) {
+                        const width = config.width[side].value;
+                        const property = 'border' + side[0].toUpperCase() + side.slice(1);
+                        element.style[property] = width > 0 ? `${width}px solid ${color}` : '';
                     }
+                    setCornerRadius(element, config.cornerRadius);
                     elementData.previousMemoryConfig = configMemory;
-                    if (config.left.width.value > 0) {
-                        let color = config.left.color;
-                        element.style.borderLeft = `${config.left.width.value}px solid rgba(${color.r.value}, ${color.g.value}, ${color.b.value}, ${color.a.value / 255})`
-                    }
-                    if (config.right.width.value > 0) {
-                        let color = config.right.color;
-                        element.style.borderRight = `${config.right.width.value}px solid rgba(${color.r.value}, ${color.g.value}, ${color.b.value}, ${color.a.value / 255})`
-                    }
-                    if (config.top.width.value > 0) {
-                        let color = config.top.color;
-                        element.style.borderTop = `${config.top.width.value}px solid rgba(${color.r.value}, ${color.g.value}, ${color.b.value}, ${color.a.value / 255})`
-                    }
-                    if (config.bottom.width.value > 0) {
-                        let color = config.bottom.color;
-                        element.style.borderBottom = `${config.bottom.width.value}px solid rgba(${color.r.value}, ${color.g.value}, ${color.b.value}, ${color.a.value / 255})`
-                    }
-                    if (config.cornerRadius.topLeft.value > 0) {
-                        element.style.borderTopLeftRadius = config.cornerRadius.topLeft.value + 'px';
-                    }
-                    if (config.cornerRadius.topRight.value > 0) {
-                        element.style.borderTopRightRadius = config.cornerRadius.topRight.value + 'px';
-                    }
-                    if (config.cornerRadius.bottomLeft.value > 0) {
-                        element.style.borderBottomLeftRadius = config.cornerRadius.bottomLeft.value + 'px';
-                    }
-                    if (config.cornerRadius.bottomRight.value > 0) {
-                        element.style.borderBottomRightRadius = config.cornerRadius.bottomRight.value + 'px';
-                    }
                     break;
                 }
-                case (CLAY_RENDER_COMMAND_TYPE_TEXT): {
-                    let config = readStructAtAddress(renderCommand.config.value, textConfigDefinition);
-                    let configMemory = new Uint8Array(memoryDataView.buffer.slice(renderCommand.config.value, renderCommand.config.value + config.__size));
-                    let textContents = renderCommand.text;
-                    let stringContents = new Uint8Array(memoryDataView.buffer.slice(textContents.chars.value, textContents.chars.value + textContents.length.value));
-                    if (MemoryIsDifferent(configMemory, elementData.previousMemoryConfig, config.__size)) {
+                case CLAY_RENDER_COMMAND_TYPE_TEXT: {
+                    const config = renderCommand.renderData.text;
+                    const configMemory = JSON.stringify(config);
+                    const text = config.stringContents;
+                    const stringContents = new Uint8Array(memoryDataView.buffer.slice(text.chars.value, text.chars.value + text.length.value));
+                    if (configMemory !== elementData.previousMemoryConfig) {
                         element.className = 'text';
-                        let textColor = config.textColor;
-                        let fontSize = Math.round(config.fontSize.value * GLOBAL_FONT_SCALING_FACTOR);
-                        element.style.color = `rgba(${textColor.r.value}, ${textColor.g.value}, ${textColor.b.value}, ${textColor.a.value})`;
+                        element.style.color = rgba(config.textColor);
                         element.style.fontFamily = fontsById[config.fontId.value];
-                        element.style.fontSize = fontSize + 'px';
-                        element.style.pointerEvents = config.disablePointerEvents.value ? 'none' : 'all';
+                        element.style.fontSize = Math.round(config.fontSize.value * GLOBAL_FONT_SCALING_FACTOR) + 'px';
                         elementData.previousMemoryConfig = configMemory;
                     }
-                    if (stringContents.length !== elementData.previousMemoryText.length || MemoryIsDifferent(stringContents, elementData.previousMemoryText, stringContents.length)) {
-                        element.innerHTML = textDecoder.decode(stringContents);
+                    if (bytesDiffer(stringContents, elementData.previousMemoryText)) {
+                        element.textContent = textDecoder.decode(stringContents);
                     }
                     elementData.previousMemoryText = stringContents;
                     break;
                 }
-                case (CLAY_RENDER_COMMAND_TYPE_SCISSOR_START): {
+                case CLAY_RENDER_COMMAND_TYPE_SCISSOR_START: {
                     scissorStack.push({ nextAllocation: { x: renderCommand.boundingBox.x.value, y: renderCommand.boundingBox.y.value }, element, nextElementIndex: 0 });
                     break;
                 }
-                case (CLAY_RENDER_COMMAND_TYPE_SCISSOR_END): {
-                    scissorStack.splice(scissorStack.length - 1, 1);
+                case CLAY_RENDER_COMMAND_TYPE_SCISSOR_END: {
+                    scissorStack.pop();
                     break;
                 }
-                case (CLAY_RENDER_COMMAND_TYPE_IMAGE): {
-                    let config = readStructAtAddress(renderCommand.config.value, imageConfigDefinition);
-                    let srcContents = new Uint8Array(memoryDataView.buffer.slice(config.sourceURL.chars.value, config.sourceURL.chars.value + config.sourceURL.length.value));
-                    if (srcContents.length !== elementData.previousMemoryText.length || MemoryIsDifferent(srcContents, elementData.previousMemoryText, srcContents.length)) {
+                case CLAY_RENDER_COMMAND_TYPE_IMAGE: {
+                    // imageData points at a Clay_String holding the image URL.
+                    const imageURL = readStructAtAddress(renderCommand.renderData.image.imageData.value, stringDefinition);
+                    const srcContents = new Uint8Array(memoryDataView.buffer.slice(imageURL.chars.value, imageURL.chars.value + imageURL.length.value));
+                    if (bytesDiffer(srcContents, elementData.previousMemoryText)) {
                         element.src = textDecoder.decode(srcContents);
                     }
                     elementData.previousMemoryText = srcContents;
                     break;
                 }
-                case (CLAY_RENDER_COMMAND_TYPE_CUSTOM): break;
+                case CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_START:
+                case CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_END:
+                case CLAY_RENDER_COMMAND_TYPE_CUSTOM: break;
+                default: console.log("Error: unhandled render command", commandType);
             }
         }
 
@@ -510,13 +466,18 @@
     }
 
     function renderLoop(currentTime) {
-        const elapsed = currentTime - previousFrameTime;
+        const deltaTime = previousFrameTime === undefined ? 0 : (currentTime - previousFrameTime) / 1000;
         previousFrameTime = currentTime;
-        instance.exports.UpdateDrawFrame(scratchSpaceAddress, window.innerWidth, window.innerHeight, window.mouseWheelXThisFrame, window.mouseWheelYThisFrame, window.mousePositionXThisFrame, window.mousePositionYThisFrame, window.touchDown, window.mouseDown, elapsed / 1000);
-        renderLoopHTML();
+        const renderCommandArrayAddress = instance.exports.UpdateDrawFrame(
+            window.innerWidth, window.innerHeight,
+            input.mouseX, input.mouseY, input.mouseDown,
+            input.wheelX, input.wheelY, deltaTime,
+        );
+        refreshMemoryView();
+        renderLoopHTML(renderCommandArrayAddress);
         requestAnimationFrame(renderLoop);
-        window.mouseDown = false;
     }
+
     init();
 </script>
 
