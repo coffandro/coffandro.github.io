@@ -23,6 +23,14 @@ extern const int RADIUS_MD;
 extern const int RADIUS_LG;
 extern const int RADIUS_XL;
 
+extern const int TEXT_SM;
+extern const int TEXT_MD;
+extern const int TEXT_LG;
+extern const int TEXT_XL;
+extern const int TEXT_2XL;
+extern const int TEXT_3XL;
+extern const int TEXT_5XL;
+
 typedef enum {
     LEFT,
     RIGHT,

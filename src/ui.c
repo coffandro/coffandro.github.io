@@ -24,6 +24,14 @@ const int RADIUS_MD = 6; // (0.375 * 16)
 const int RADIUS_LG = 8; // (0.5 * 16)
 const int RADIUS_XL = 12; // (0.75 * 16)
 
+const int TEXT_SM = 14;
+const int TEXT_MD = 16;
+const int TEXT_LG = 18;
+const int TEXT_XL = 20;
+const int TEXT_2XL = 24;
+const int TEXT_3XL = 30;
+const int TEXT_5XL = 48;
+
 // Window width in Clay units, the units CLAY_SIZING_FIXED() etc. use (16 units = 1rem).
 float GetScreenWidth() {
     return Clay_GetLayoutDimensions().width;

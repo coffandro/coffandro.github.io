@@ -20,7 +20,7 @@ bool Button(Clay_String string) {
         .cornerRadius = CLAY_CORNER_RADIUS(RADIUS_LG),
     }) {
         CLAY_TEXT(string, {
-            .fontSize = 24,
+            .fontSize = TEXT_XL,
             .textColor = COLOR_TEXT,
         });
     }
@@ -33,7 +33,7 @@ void Anchor(Clay_String string, Clay_String link, bool underline) {
         .userData = FrameAllocateCustomData((CustomHTMLData) { .disablePointerEvents = true, .cursorPointer = true })
     }) {
         CLAY_TEXT(string, CLAY_TEXT_CONFIG({
-            .fontSize = 24,
+            .fontSize = TEXT_XL,
             .textColor = COLOR_TEXT,
             .userData = FrameAllocateCustomData((CustomHTMLData) {
                 .link = link,
