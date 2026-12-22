@@ -7,7 +7,7 @@
 #include "input.h"
 
 #define CLAY_IMPLEMENTATION
-#include "clay.h"
+#include "../clay.h"
 
 static Clay_RenderCommandArray renderCommands;
 

@@ -1,7 +1,7 @@
 #ifndef _CONFIG_H
 #define _CONFIG_H
 
-#include "clay.h"
+#include "../clay.h"
 
 extern const Clay_Color COLOR_BG;
 extern const Clay_Color COLOR_TEXT;

@@ -3,7 +3,7 @@
 #include "../ui.h"
 #include "../app_state.h"
 
-#include "clay.h"
+#include "../../clay.h"
 #include "button.h"
 
 void NavAnchor(Clay_String string, Clay_String link, Direction dir) {

@@ -1,7 +1,7 @@
 #ifndef _APP_STATE_H
 #define _APP_STATE_H
 
-#include "../clay/clay.h"
+#include "../clay.h"
 #include <stdbool.h>
 
 typedef struct
@@ -13,7 +13,8 @@ extern AppState appState;
 
 void InitAppState();
 
-typedef struct {
+typedef struct
+{
     char *memory;
     size_t capacity;
     size_t offset;
@@ -25,13 +26,14 @@ extern Arena frameArena;
 void FrameArenaInit(size_t capacity);
 void FrameArenaReset(void);
 
-typedef struct d {
+typedef struct d
+{
     Clay_String link;
     bool cursorPointer;
     bool disablePointerEvents;
     bool disableUnderline;
 } CustomHTMLData;
 
-CustomHTMLData* FrameAllocateCustomData(CustomHTMLData data);
+CustomHTMLData *FrameAllocateCustomData(CustomHTMLData data);
 
 #endif

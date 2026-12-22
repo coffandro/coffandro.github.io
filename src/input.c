@@ -1,7 +1,7 @@
 #include "input.h"
 
 #include <string.h>
-#include "clay.h" // for CLAY_WASM_EXPORT
+#include "../clay.h" // for CLAY_WASM_EXPORT
 
 static bool keysDown[KEY_COUNT];
 static bool keysPressed[KEY_COUNT];

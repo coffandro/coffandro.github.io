@@ -1,7 +1,7 @@
 #include "ui.h"
 
 #include <stdlib.h>
-#include "../clay/clay.h"
+#include "../clay.h"
 
 const Clay_Color COLOR_BG = (Clay_Color){41, 43, 48, 255};
 const Clay_Color COLOR_TEXT = (Clay_Color){255, 196, 209, 255};
