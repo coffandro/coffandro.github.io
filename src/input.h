@@ -4,7 +4,7 @@
 #include <stdbool.h>
 
 // A key is its lowercase character ('d', '1', ' '), or one of these for keys without one.
-// Keep in sync with NAMED_KEYS in index.html.
+// Keep in sync with NAMED_KEYS in clay.js.
 typedef enum {
     KEY_ENTER = 256,
     KEY_ESCAPE,

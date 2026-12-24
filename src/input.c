@@ -11,7 +11,7 @@ static bool IsValidKey(int key) {
     return key >= 0 && key < KEY_COUNT;
 }
 
-// Called by index.html on keydown/keyup, between frames.
+// Called by clay.js on keydown/keyup, between frames.
 CLAY_WASM_EXPORT("KeyDown") void KeyDown(int key) {
     if (!IsValidKey(key)) return;
     if (!keysDown[key]) keysPressed[key] = true;

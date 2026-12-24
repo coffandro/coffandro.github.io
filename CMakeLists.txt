@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.27)
+cmake_minimum_required(VERSION 4.3.0)
 
 # Build with emscripten (for its libc), found via emcc on PATH.
 if(NOT CMAKE_TOOLCHAIN_FILE)
@@ -28,13 +28,32 @@ target_link_options(index PRIVATE
     --no-entry
     -sALLOW_MEMORY_GROWTH
 )
+add_compile_options(-Wno-unused-variable)
 
-# --- dist/: static/ + index.html + index.wasm ---
+# --- pages: src/<name>/index.html -> di-st/<name>/index.html, src/index/ -> dist/ ---
+file(GLOB PAGE_HTML_FILES CONFIGURE_DEPENDS src/*/index.html)
+set(PAGE_COPY_COMMANDS)
+foreach(page_html ${PAGE_HTML_FILES})
+    get_filename_component(page_dir "${page_html}" DIRECTORY)
+    get_filename_component(page_name "${page_dir}" NAME)
+    if(page_name STREQUAL "index")
+        set(page_dest "${DIST_DIR}")
+    else()
+        set(page_dest "${DIST_DIR}/${page_name}")
+    endif()
+    list(APPEND PAGE_COPY_COMMANDS
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${page_dest}"
+        COMMAND ${CMAKE_COMMAND} -E copy "${page_html}" "${page_dest}/index.html"
+    )
+endforeach()
+
+# --- dist/: static/ + pages + clay.js + index.wasm ---
 # Only runs after index.wasm built successfully, so a broken build leaves the last good dist/ alone.
 add_custom_target(dist ALL
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${DIST_DIR}"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/static" "${DIST_DIR}"
-    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/src/index.html" "$<TARGET_FILE:index>" "${DIST_DIR}"
+    ${PAGE_COPY_COMMANDS}
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/src/clay.js" "$<TARGET_FILE:index>" "${DIST_DIR}"
     DEPENDS index
     COMMENT "Assembling dist/"
     VERBATIM

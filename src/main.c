@@ -5,6 +5,7 @@
 #include "comp/navbar.h"
 #include "app_state.h"
 #include "input.h"
+#include "pages/pages.h"
 
 #define CLAY_IMPLEMENTATION
 #include "../clay.h"
@@ -16,6 +17,7 @@ CLAY_WASM_EXPORT("Init") void Init(float width, float height) {
     Clay_Arena arena = Clay_CreateArenaWithCapacityAndMemory(size, malloc(size));
     Clay_Initialize(arena, (Clay_Dimensions){ width, height }, (Clay_ErrorHandler){ 0 });
 
+    InitCurrentPage();
     FrameArenaInit(64 * 1024);
     InitAppState();
 }
@@ -40,14 +42,15 @@ static Clay_RenderCommandArray CreateLayout(void) {
                 .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }
             },
         }) {
-
+            CreatePageLayout();
+            printf("d%\n", (int)currentPage);
         }
     }
 
     return Clay_EndLayout(0);
 }
 
-// Called by index.html every animation frame. Returns a pointer to the render commands.
+// Called by clay.js every animation frame. Returns a pointer to the render commands.
 CLAY_WASM_EXPORT("UpdateDrawFrame")
 Clay_RenderCommandArray *UpdateDrawFrame(
     float width,

@@ -5,8 +5,10 @@
 
 #include "../../clay.h"
 #include "button.h"
+#include "../pages/pages.h"
 
-void NavAnchor(Clay_String string, Clay_String link, Direction dir) {
+// active: this anchor is for the page we're on.
+void NavAnchor(Clay_String string, Clay_String link, Direction dir, bool active) {
     CLAY_AUTO_ID({
         .layout = {
             .sizing = {
@@ -16,7 +18,7 @@ void NavAnchor(Clay_String string, Clay_String link, Direction dir) {
             .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER },
             .padding = CLAY_PADDING_ALL(PAD_2)
         },
-        .backgroundColor = Clay_Hovered() ? COLOR_HOVER : COLOR_BG,
+        .backgroundColor = Clay_Hovered() ? COLOR_HOVER : active ? COLOR_FOCUS : COLOR_BG,
         .border = {
             .width = {
                 .left = dir == LEFT ? BORDER_MD : 0,
@@ -33,10 +35,16 @@ void NavAnchor(Clay_String string, Clay_String link, Direction dir) {
             .bottomRight = dir == RIGHT ? RADIUS_XL : 0,
         },
         .userData = FrameAllocateCustomData((CustomHTMLData) {
+            .link = link,
             .cursorPointer = true,
+            .disableUnderline = false
         }),
     }) {
-        Anchor(string, link, false);
+        CLAY_TEXT(string, CLAY_TEXT_CONFIG({
+            .fontSize = TEXT_XL,
+            .textColor = COLOR_TEXT,
+            .userData = FrameAllocateCustomData((CustomHTMLData) { .disablePointerEvents = true }),
+        }));
     }
 }
 
@@ -73,8 +81,8 @@ void Navbar() {
                 .padding = CLAY_PADDING_ALL(0)
             },
         }) {
-            NavAnchor(CLAY_STRING("Home"), CLAY_STRING("https://google.com"), LEFT);
-            NavAnchor(CLAY_STRING("Art"), CLAY_STRING("https://google.com"), RIGHT);    
+            NavAnchor(CLAY_STRING("Home"), CLAY_STRING("/"), LEFT, currentPage == PAGE_HOME);
+            NavAnchor(CLAY_STRING("Art"), CLAY_STRING("/art"), RIGHT, currentPage == PAGE_ART);    
         }
 
         CLAY(CLAY_ID("NavbarRightContainer"), {
@@ -83,8 +91,8 @@ void Navbar() {
                 .padding = CLAY_PADDING_ALL(0)
             },
         }) {
-            NavAnchor(CLAY_STRING("Games"), CLAY_STRING("https://google.com"), LEFT);
-            NavAnchor(CLAY_STRING("Web Dev"), CLAY_STRING("https://google.com"), RIGHT);
+            NavAnchor(CLAY_STRING("Games"), CLAY_STRING("/games"), LEFT, false);
+            NavAnchor(CLAY_STRING("Web Dev"), CLAY_STRING("/web"), RIGHT, false);
         }
     }
 }

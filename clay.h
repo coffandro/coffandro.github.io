@@ -3070,7 +3070,9 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
                         };
                         Clay__AddRenderCommand(renderCommand);
                     }
-                    if (currentElement->config.backgroundColor.a > 0) {
+                    // Custom: also emit a (transparent) rectangle for elements with userData, so renderers
+                    // still get their userData (e.g. a link) when they have no background.
+                    if (currentElement->config.backgroundColor.a > 0 || currentElement->config.userData) {
                         Clay_RenderCommand renderCommand = {
                             .boundingBox = currentElementBoundingBox,
                             .renderData = { .rectangle = {

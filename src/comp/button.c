@@ -30,16 +30,20 @@ bool Button(Clay_String string) {
 
 void Anchor(Clay_String string, Clay_String link, bool underline) {
     CLAY_AUTO_ID({
-        .userData = FrameAllocateCustomData((CustomHTMLData) { .disablePointerEvents = true, .cursorPointer = true })
+        .layout = {
+            .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }
+        },
+        .userData = FrameAllocateCustomData((CustomHTMLData) {
+            .link = link,
+            .cursorPointer = true,
+            .disableUnderline = !underline
+        }),
     }) {
+        // Clicks on the label fall through to the link underneath.
         CLAY_TEXT(string, CLAY_TEXT_CONFIG({
             .fontSize = TEXT_XL,
             .textColor = COLOR_TEXT,
-            .userData = FrameAllocateCustomData((CustomHTMLData) {
-                .link = link,
-                .cursorPointer = true,
-                .disableUnderline = !underline
-            }),
+            .userData = FrameAllocateCustomData((CustomHTMLData) { .disablePointerEvents = true }),
         }));
     }
 }
