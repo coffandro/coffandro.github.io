@@ -4,11 +4,9 @@
 //     import { start } from '../clay.js';
 //     start({
 //         page: 'art',   // must match a name in PAGE_NAMES (src/pages/pages.c)
-//         fonts: [{ family: 'Inter', url: '../fonts/inter/Inter-Regular.ttf' }],
 //         images: { portrait: '../Frida.png' },
 //     });
 //
-// fonts: index = fontId in Clay_TextElementConfig. Each is { family, url, weight?, style? }.
 // images: name -> URL. C can use the name as an image's imageData string (CLAY_STRING("portrait"))
 //         instead of the URL. They're preloaded. A string that isn't a name is used as a URL as-is.
 //
@@ -63,8 +61,13 @@ function watchRootFontSize() {
     new ResizeObserver(update).observe(probe);
 }
 
+// Shared by every page. Index = fontId in Clay_TextElementConfig, matching FONT_* in src/ui.c.
+const fonts = [
+    { family: 'Inter', url: '/fonts/inter/Inter-Regular.ttf' },
+    { family: 'InterBold', url: '/fonts/inter/Inter-Bold.ttf' },
+].map(({ family, url, weight = 'normal', style = 'normal' }) => ({ family, url, weight: String(weight), style }));
+
 // Set by start() from the page's config.
-let fonts = [];
 let images = {};
 const FALLBACK_FONT = { family: 'sans-serif', weight: 'normal', style: 'normal' };
 
@@ -78,9 +81,8 @@ function cssFont(fontId, sizePx) {
     return `${font.style} ${font.weight} ${sizePx}px "${font.family}"`;
 }
 
-// Loads the page's fonts, resolving once they're ready to measure with.
-function loadFonts(declared) {
-    fonts = declared.map(({ family, url, weight = 'normal', style = 'normal' }) => ({ family, url, weight: String(weight), style }));
+// Loads the fonts, resolving once they're ready to measure with.
+function loadFonts() {
     return Promise.all(fonts.map(async font => {
         const face = new FontFace(font.family, `url("${new URL(font.url, document.baseURI)}")`, { weight: font.weight, style: font.style });
         document.fonts.add(face);
@@ -430,14 +432,14 @@ function setupInput() {
     document.addEventListener("touchend", () => { input.mouseDown = false; });
 }
 
-export async function start({ page, fonts: declaredFonts = [], images: declaredImages = {} }) {
+export async function start({ page, images: declaredImages = {} }) {
     if (!page) throw new Error("start() needs a page name");
     images = declaredImages;
     for (const url of Object.values(images)) new Image().src = url; // preload
     injectStyles();
     // Fetch the wasm while the fonts load. Relative to this file, so pages can live in any folder.
     const wasm = fetch(new URL('index.wasm', import.meta.url));
-    await loadFonts(declaredFonts);
+    await loadFonts();
     window.htmlRoot = document.body.appendChild(document.createElement('div'));
     const measureContext = document.createElement('canvas').getContext('2d');
 

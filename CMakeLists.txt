@@ -31,6 +31,7 @@ target_link_options(index PRIVATE
 add_compile_options(-Wno-unused-variable)
 
 # --- pages: src/<name>/index.html -> di-st/<name>/index.html, src/index/ -> dist/ ---
+# Each page gets the shared tags from src/head.html.
 file(GLOB PAGE_HTML_FILES CONFIGURE_DEPENDS src/*/index.html)
 set(PAGE_COPY_COMMANDS)
 foreach(page_html ${PAGE_HTML_FILES})
@@ -43,7 +44,11 @@ foreach(page_html ${PAGE_HTML_FILES})
     endif()
     list(APPEND PAGE_COPY_COMMANDS
         COMMAND ${CMAKE_COMMAND} -E make_directory "${page_dest}"
-        COMMAND ${CMAKE_COMMAND} -E copy "${page_html}" "${page_dest}/index.html"
+        COMMAND ${CMAKE_COMMAND}
+            "-DHEAD=${CMAKE_CURRENT_SOURCE_DIR}/src/head.html"
+            "-DINPUT=${page_html}"
+            "-DOUTPUT=${page_dest}/index.html"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/inject_head.cmake"
     )
 endforeach()
 
