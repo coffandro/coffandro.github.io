@@ -22,6 +22,7 @@ extern const int RADIUS_SM;
 extern const int RADIUS_MD;
 extern const int RADIUS_LG;
 extern const int RADIUS_XL;
+extern const int RADIUS_ROUND;
 
 extern const int TEXT_SM;
 extern const int TEXT_MD;
@@ -30,6 +31,9 @@ extern const int TEXT_XL;
 extern const int TEXT_2XL;
 extern const int TEXT_3XL;
 extern const int TEXT_5XL;
+
+extern const int FONT_NORMAL;
+extern const int FONT_BOLD;
 
 typedef enum {
     LEFT,
@@ -50,5 +54,9 @@ typedef enum {
 float GetScreenWidth();
 float GetScreenWidthRem();
 Size GetSizeBP();
+
+// Returns base with every setting that is non-zero in overrides replaced.
+// Zero means "not set", so an override can't set something back to 0 (or to CLAY_SIZING_FIT()).
+Clay_ElementDeclaration MergeDeclaration(Clay_ElementDeclaration base, Clay_ElementDeclaration overrides);
 
 #endif

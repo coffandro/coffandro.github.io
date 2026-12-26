@@ -22,12 +22,16 @@ CLAY_WASM_EXPORT("Init") void Init(float width, float height) {
     InitAppState();
 }
 
-static Clay_RenderCommandArray CreateLayout(void) {    
+// The layout is given far more height than the window, so tall pages grow instead of being
+// squashed to fit, and the browser scrolls them.
+#define MAX_PAGE_HEIGHT 100000
+
+static Clay_RenderCommandArray CreateLayout(float windowHeight) {    
     Clay_BeginLayout();
 
     CLAY(CLAY_ID("Root"), {
         .layout = {
-            .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) },
+            .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(windowHeight) },
             .padding = { PAD_3, PAD_3, 0, PAD_3 },
             .layoutDirection = CLAY_TOP_TO_BOTTOM,
             .childGap = 16,
@@ -62,19 +66,21 @@ Clay_RenderCommandArray *UpdateDrawFrame(
     float wheelY,
     float deltaTime
 ) {
-    Clay_SetLayoutDimensions((Clay_Dimensions){ width, height });
+    // Clay's debug panel is as tall as the layout, so it gets the window's height.
+    Clay_SetLayoutDimensions((Clay_Dimensions){ width, appState.showDebug ? height : MAX_PAGE_HEIGHT });
     Clay_SetPointerState((Clay_Vector2){ mouseX, mouseY }, mouseDown);
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ wheelX, wheelY }, deltaTime);
     
     // Update
     appState.counter++;
+    appState.time += deltaTime;
     if (IsKeyPressed('d')) {
         appState.showDebug = !appState.showDebug;
         Clay_SetDebugModeEnabled(appState.showDebug);
     }
 
     FrameArenaReset();
-    renderCommands = CreateLayout();
+    renderCommands = CreateLayout(height);
     InputEndFrame();
     return &renderCommands;
 }

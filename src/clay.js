@@ -22,7 +22,6 @@ const CLAY_RENDER_COMMAND_TYPE_SCISSOR_END = 6;
 const CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_START = 7;
 const CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_END = 8;
 const CLAY_RENDER_COMMAND_TYPE_CUSTOM = 9;
-const GLOBAL_FONT_SCALING_FACTOR = 0.8;
 
 // 'px': one Clay unit is one CSS pixel.
 // 'rem': one Clay unit is one CSS pixel at the default 16px root font size, and the whole page is
@@ -41,7 +40,7 @@ function cssLength(value) {
 
 // Font size in CSS pixels the browser actually renders for a Clay fontSize.
 function renderedFontSize(fontSize) {
-    return Math.round(fontSize * GLOBAL_FONT_SCALING_FACTOR * unitScale);
+    return Math.round(fontSize * unitScale);
 }
 
 // In rem mode, keeps unitScale in sync with the root font size. A probe element 1rem wide is
@@ -98,10 +97,12 @@ function loadFonts() {
 function injectStyles() {
     const style = document.createElement('style');
     style.textContent = `
+        html {
+            overflow: hidden auto; /* tall pages scroll vertically */
+        }
         html, body {
             width: 100%;
             height: 100%;
-            overflow: hidden;
             padding: 0;
             margin: 0;
             pointer-events: none;
@@ -118,6 +119,10 @@ function injectStyles() {
         .text {
             pointer-events: all;
             white-space: pre;
+        }
+        .text a { /* links inside a line of text flow with it */
+            position: static;
+            color: inherit;
         }
     `;
     document.head.prepend(style); // first, so the page's own styles win
@@ -250,7 +255,16 @@ const customHTMLDataDefinition = {
         { name: 'cursorPointer', type: 'uint8_t' },
         { name: 'disablePointerEvents', type: 'uint8_t' },
         { name: 'disableUnderline', type: 'uint8_t' },
-        { name: 'padding', type: 'uint8_t' }
+        { name: 'padding', type: 'uint8_t' },
+        { name: 'textLinks', type: 'uint32_t' },
+        { name: 'textLinkCount', type: 'int32_t' },
+    ]
+};
+const textLinkDefinition = {
+    type: 'struct', members: [
+        { name: 'start', type: 'int32_t' },
+        { name: 'length', type: 'int32_t' },
+        { name: 'link', ...stringDefinition },
     ]
 };
 const renderCommandDefinition = {
@@ -423,8 +437,8 @@ function setupInput() {
     function handleTouch(event) {
         if (event.touches.length === 1) {
             input.mouseDown = true;
-            input.mouseX = event.changedTouches[0].pageX;
-            input.mouseY = event.changedTouches[0].pageY;
+            input.mouseX = event.changedTouches[0].clientX;
+            input.mouseY = event.changedTouches[0].clientY;
         }
     }
     document.addEventListener("touchstart", handleTouch);
@@ -469,6 +483,7 @@ export async function start({ page, images: declaredImages = {} }) {
         env: {
             // Emscripten calls this when malloc grows the wasm memory.
             emscripten_notify_memory_growth: () => refreshMemoryView(),
+            randomFloat: () => Math.random(), // RandomFloat() in src/util.h
         },
         clay: {
             measureTextFunction: (addressOfDimensions, textToMeasure, addressOfConfig, userData) => {
@@ -498,7 +513,7 @@ export async function start({ page, images: declaredImages = {} }) {
     instance.exports._initialize(); // sets up emscripten's libc; must run before anything else
     setPageName(page); // before Init, so C knows the page from the start
     watchRootFontSize();
-    instance.exports.Init(window.innerWidth / unitScale, window.innerHeight / unitScale);
+    instance.exports.Init(document.documentElement.clientWidth / unitScale, window.innerHeight / unitScale);
     refreshMemoryView();
     offsets.renderCommandSize = getStructTotalSize(renderCommandDefinition);
     offsets.id = memberOffset(renderCommandDefinition, 'id');
@@ -507,6 +522,7 @@ export async function start({ page, images: declaredImages = {} }) {
     const renderData = memberOffset(renderCommandDefinition, 'renderData');
     offsets.textLength = renderData + memberOffset(textRenderDataDefinition, 'stringContents') + memberOffset(stringSliceDefinition, 'length');
     offsets.textChars = renderData + memberOffset(textRenderDataDefinition, 'stringContents') + memberOffset(stringSliceDefinition, 'chars');
+    offsets.textBase = renderData + memberOffset(textRenderDataDefinition, 'stringContents') + memberOffset(stringSliceDefinition, 'baseChars');
     offsets.imageData = renderData + memberOffset(imageRenderDataDefinition, 'imageData');
     offsets.stringLength = memberOffset(stringDefinition, 'length');
     offsets.stringChars = memberOffset(stringDefinition, 'chars');
@@ -515,6 +531,12 @@ export async function start({ page, images: declaredImages = {} }) {
     offsets.customSize = getStructTotalSize(customHTMLDataDefinition);
     offsets.customLinkLength = memberOffset(customHTMLDataDefinition, 'link') + offsets.stringLength;
     offsets.customLinkChars = memberOffset(customHTMLDataDefinition, 'link') + offsets.stringChars;
+    offsets.customTextLinks = memberOffset(customHTMLDataDefinition, 'textLinks');
+    offsets.customTextLinkCount = memberOffset(customHTMLDataDefinition, 'textLinkCount');
+    offsets.textLinkSize = getStructTotalSize(textLinkDefinition);
+    offsets.textLinkStart = memberOffset(textLinkDefinition, 'start');
+    offsets.textLinkLength = memberOffset(textLinkDefinition, 'length');
+    offsets.textLinkUrl = memberOffset(textLinkDefinition, 'link');
     setupInput();
     requestAnimationFrame(renderLoop);
 }
@@ -545,9 +567,14 @@ function applyRenderCommand(elementData, address) {
     const element = elementData.element;
     const renderCommand = readStructAtAddress(address, renderCommandDefinition);
     const box = renderCommand.boundingBox;
-    element.style.transform = `translate(${cssLength(box.x.value - elementData.parentX)}, ${cssLength(box.y.value - elementData.parentY)})`;
-    element.style.width = cssLength(box.width.value);
-    element.style.height = cssLength(box.height.value);
+    // Snap the edges, not the sizes: rounding x and width separately can push an element 1px into
+    // its neighbour, painting over the neighbour's border.
+    const snap = value => Math.round(value * unitScale) / unitScale;
+    const left = snap(box.x.value);
+    const top = snap(box.y.value);
+    element.style.transform = `translate(${cssLength(left - snap(elementData.parentX))}, ${cssLength(top - snap(elementData.parentY))})`;
+    element.style.width = cssLength(snap(box.x.value + box.width.value) - left);
+    element.style.height = cssLength(snap(box.y.value + box.height.value) - top);
 
     switch (renderCommand.commandType.value) {
         case CLAY_RENDER_COMMAND_TYPE_RECTANGLE: {
@@ -565,6 +592,10 @@ function applyRenderCommand(elementData, address) {
                 element.style[property] = width > 0 ? `${cssLength(width)} solid ${color}` : '';
             }
             setCornerRadius(element, config.cornerRadius);
+            break;
+        }
+        case CLAY_RENDER_COMMAND_TYPE_IMAGE: {
+            setCornerRadius(element, renderCommand.renderData.image.cornerRadius);
             break;
         }
         case CLAY_RENDER_COMMAND_TYPE_SCISSOR_START: {
@@ -643,6 +674,43 @@ function updateCustomData(elementData, userData) {
     element.style.textDecoration = custom.disableUnderline.value ? 'none' : '';
 }
 
+function decode(start, length) {
+    return textDecoder.decode(memoryU8.subarray(start, start + length));
+}
+
+// Writes one line of text, wrapping the parts covered by TextLinks (see src/app_state.h) in <a>.
+// A line is a slice of the element's string, so a link can be cut in two by wrapping.
+function updateText(elementData, address, userData) {
+    const chars = memoryDataView.getUint32(address + offsets.textChars, true);
+    const length = memoryDataView.getUint32(address + offsets.textLength, true);
+    const lineStart = chars - memoryDataView.getUint32(address + offsets.textBase, true);
+    const links = userData ? memoryDataView.getUint32(userData + offsets.customTextLinks, true) : 0;
+    const linkCount = userData ? memoryDataView.getInt32(userData + offsets.customTextLinkCount, true) : 0;
+    const snapshots = elementData.snapshots;
+    const textChanged = updateSnapshot(snapshots, 'text', chars, length);
+    const linksChanged = updateSnapshot(snapshots, 'textLinks', links, linkCount * offsets.textLinkSize);
+    if (!textChanged && !linksChanged && snapshots.lineStart === lineStart) return;
+    snapshots.lineStart = lineStart;
+
+    const parts = [];
+    let done = 0; // bytes of the line already written
+    for (let i = 0; i < linkCount; i++) {
+        const link = links + i * offsets.textLinkSize;
+        const linkStart = memoryDataView.getInt32(link + offsets.textLinkStart, true) - lineStart;
+        const from = Math.max(linkStart, done);
+        const to = Math.min(linkStart + memoryDataView.getInt32(link + offsets.textLinkLength, true), length);
+        if (from >= to) continue;
+        const url = link + offsets.textLinkUrl;
+        const anchor = document.createElement('a');
+        anchor.href = decode(memoryDataView.getUint32(url + offsets.stringChars, true), memoryDataView.getUint32(url + offsets.stringLength, true));
+        anchor.textContent = decode(chars + from, to - from);
+        parts.push(decode(chars + done, from - done), anchor);
+        done = to;
+    }
+    parts.push(decode(chars + done, length - done));
+    elementData.element.replaceChildren(...parts);
+}
+
 function renderLoopHTML(renderCommandArrayAddress) {
     frameNumber++;
     const length = memoryDataView.getInt32(renderCommandArrayAddress + 4, true);
@@ -701,11 +769,7 @@ function renderLoopHTML(renderCommandArrayAddress) {
         switch (commandType) {
             case CLAY_RENDER_COMMAND_TYPE_TEXT: {
                 // The text lives outside the command, so it can change while the command doesn't.
-                const chars = memoryDataView.getUint32(address + offsets.textChars, true);
-                const textLength = memoryDataView.getUint32(address + offsets.textLength, true);
-                if (updateSnapshot(elementData.snapshots, 'text', chars, textLength)) {
-                    element.textContent = textDecoder.decode(memoryU8.subarray(chars, chars + textLength));
-                }
+                updateText(elementData, address, userData);
                 break;
             }
             case CLAY_RENDER_COMMAND_TYPE_IMAGE: {
@@ -740,8 +804,8 @@ function renderLoop(currentTime) {
     const deltaTime = previousFrameTime === undefined ? 0 : (currentTime - previousFrameTime) / 1000;
     previousFrameTime = currentTime;
     const renderCommandArrayAddress = instance.exports.UpdateDrawFrame(
-        window.innerWidth / unitScale, window.innerHeight / unitScale,
-        input.mouseX / unitScale, input.mouseY / unitScale, input.mouseDown,
+        document.documentElement.clientWidth / unitScale, window.innerHeight / unitScale,
+        input.mouseX / unitScale, (input.mouseY + window.scrollY) / unitScale, input.mouseDown,
         input.wheelX, input.wheelY, deltaTime,
     );
     refreshMemoryView();
