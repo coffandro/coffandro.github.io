@@ -192,7 +192,7 @@ void CreateIndexPageCircleFrame() {
     frame.layout.padding = (Clay_Padding){0};
 
     CLAY(CLAY_ID("IndexPageCircleFrame"), frame) {
-        CLAY(CLAY_ID("IndexPageCircleContainer"), (Clay_ElementDeclaration) {
+        CLAY(CLAY_ID("IndexPageCircleContainer"), (Clay_ElementDeclaration){
             .layout = {
                 .sizing = {.width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_GROW(300)},
             },
